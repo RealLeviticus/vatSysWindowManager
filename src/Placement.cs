@@ -148,7 +148,23 @@ namespace vatSysWindowManager
                 var screens = ScreenWorkAreas();
                 var normal = entry.Normal ?? entry.Actual;
                 var movedOnScreen = false;
-                if (normal != null) normal = Geometry.EnsureOnScreen(normal, screens, out movedOnScreen);
+
+                // Where a shown, normal window goes. The actual rectangle comes from GetWindowRect, so it
+                // is in the same coordinates as SetWindowPos and the screen list. The restore rectangle in
+                // WINDOWPLACEMENT is not: on monitors with different scaling Windows reports and applies
+                // it in a different DPI from the window's (vatSys runs DPI-unaware), which put windows on a
+                // 150% monitor at two thirds of their size. So judge and place by the actual rectangle.
+                IntRect target = null;
+                if (entry.State == WindowStateName.Normal && entry.Actual != null && entry.Actual.IsUsable)
+                {
+                    target = Geometry.EnsureOnScreen(entry.Actual, screens, out movedOnScreen);
+                    if (movedOnScreen || normal == null) normal = target;
+                }
+                else if (normal != null)
+                {
+                    normal = Geometry.EnsureOnScreen(normal, screens, out movedOnScreen);
+                    if (entry.State == WindowStateName.Normal) target = normal;
+                }
 
                 // A form with no window yet: record its place for when vatSys shows it, and stop.
                 if (!form.IsHandleCreated)
@@ -173,15 +189,12 @@ namespace vatSysWindowManager
 
                 User32.SetWindowPlacement(handle, Build(normal, showCmd));
 
-                // A window docked with Windows Snap sits somewhere other than its restore rectangle.
-                if (visible && entry.State == WindowStateName.Normal && entry.Actual != null && entry.Actual.IsUsable && !movedOnScreen)
+                // SetWindowPlacement only sets the state reliably. Put a shown, normal window exactly where
+                // it was seen. This also covers a window docked with Windows Snap, which sits somewhere
+                // other than its restore rectangle.
+                if (visible && entry.State == WindowStateName.Normal && target != null && target.IsUsable)
                 {
-                    var actual = Geometry.EnsureOnScreen(entry.Actual, screens, out var actualMoved);
-                    if (!actualMoved && User32.GetWindowRect(handle, out var now) &&
-                        (now.left != actual.Left || now.top != actual.Top || now.right != actual.Right || now.bottom != actual.Bottom))
-                    {
-                        Native.MoveWindowQuietly(handle, actual.Left, actual.Top, actual.Width, actual.Height);
-                    }
+                    PutAt(handle, target, Label(form, entry));
                 }
 
                 if (User32.GetWindowRect(handle, out var after))
@@ -204,6 +217,31 @@ namespace vatSysWindowManager
             {
                 report?.Problem($"\"{Label(form, entry)}\" could not be moved into place");
                 Log.Error($"Placing '{Label(form, entry)}' failed", ex);
+            }
+        }
+
+        /// <summary>
+        /// Moves and sizes a window to <paramref name="rect"/> and checks it got there. Crossing onto a
+        /// monitor with different scaling can change the size on the way, so a second move is made
+        /// from the new monitor when the first does not land.
+        /// </summary>
+        private static void PutAt(IntPtr handle, IntRect rect, string label)
+        {
+            RECT now = default;
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                if (User32.GetWindowRect(handle, out now) &&
+                    now.left == rect.Left && now.top == rect.Top && now.right == rect.Right && now.bottom == rect.Bottom)
+                {
+                    return;
+                }
+                Native.MoveWindowQuietly(handle, rect.Left, rect.Top, rect.Width, rect.Height);
+            }
+
+            if (User32.GetWindowRect(handle, out now) &&
+                (now.left != rect.Left || now.top != rect.Top || now.right != rect.Right || now.bottom != rect.Bottom))
+            {
+                Log.Warn($"\"{label}\" asked for {rect} but is at ({now.left},{now.top})-({now.right},{now.bottom})");
             }
         }
 

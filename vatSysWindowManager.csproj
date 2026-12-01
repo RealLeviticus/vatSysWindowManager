@@ -19,7 +19,7 @@
         - one asset, a zip, with vatSysWindowManager.dll at its root: the launcher takes the first
           asset, extracts it into the plugin's folder, and only looks for the DLL at the top level.
     -->
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <Product>vatSys Window Manager</Product>
     <AssemblyTitle>vatSys Window Manager</AssemblyTitle>
     <Description>Saves and restores vatSys window layouts per position.</Description>
