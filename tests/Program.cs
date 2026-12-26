@@ -45,6 +45,7 @@ namespace vatSysWindowManager.Tests
             Run("vatSys internals are all present", Internals);
             if (args.Length > 1 && Directory.Exists(args[1])) Run("real layouts load", () => RealLayouts(args[1]));
             if (args.Contains("--windows")) Run("real windows are put back", RealWindows);
+            if (args.Contains("--windows")) Run("windows are drawn at their monitor's scaling", MixedScaling);
 
             Console.WriteLine();
             Console.WriteLine(failures == 0 ? $"PASSED ({checks} checks)" : $"FAILED: {failures} of {checks} checks");
@@ -510,6 +511,96 @@ namespace vatSysWindowManager.Tests
                 foreach (var f in forms) f.Dispose();
                 owner.Dispose();
                 try { Directory.Delete(Path.Combine(Path.GetTempPath(), "wm-tests-log"), true); } catch { }
+            }
+        }
+
+        // ---- monitors with different scaling ------------------------------------------------------------------
+        //
+        // Neither vatSys nor this program is DPI aware, so Windows stretches each window by its
+        // monitor's scaling and hides that from the process. A window created on a monitor scaled
+        // differently from the main one keeps the main one's scaling until it is made to look again,
+        // and only a DPI-aware caller can tell. Needs two monitors with different scaling.
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(System.Drawing.Point point, uint flags);
+
+        [System.Runtime.InteropServices.DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+
+        private static T DpiAware<T>(Func<T> read)
+        {
+            var previous = SetThreadDpiAwarenessContext((IntPtr)(-4)); // per monitor, version 2
+            try { return read(); }
+            finally { SetThreadDpiAwarenessContext(previous); }
+        }
+
+        private static double ScalingOf(System.Windows.Forms.Screen screen)
+        {
+            var monitor = MonitorFromPoint(new System.Drawing.Point(screen.Bounds.Left + 5, screen.Bounds.Top + 5), 2);
+            return DpiAware(() => GetDpiForMonitor(monitor, 0, out var x, out _) == 0 ? x / 96.0 : 1.0);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void MixedScaling()
+        {
+            var main = System.Windows.Forms.Screen.PrimaryScreen;
+            var second = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s => Math.Abs(ScalingOf(s) - ScalingOf(main)) > 0.01);
+            if (second == null)
+            {
+                Console.WriteLine("  SKIPPED: every monitor has the same scaling. Set one to another scale in Windows display settings to run this");
+                return;
+            }
+
+            var scale = ScalingOf(second);
+            Console.WriteLine($"  main monitor {ScalingOf(main):P0}, second {scale:P0}");
+            var there = new IntRect(second.WorkingArea.Left + 200, second.WorkingArea.Top + 150, second.WorkingArea.Left + 520, second.WorkingArea.Top + 350);
+            var owner = new System.Windows.Forms.Form { Text = "wm-test owner", StartPosition = System.Windows.Forms.FormStartPosition.Manual, ShowInTaskbar = false, Bounds = new System.Drawing.Rectangle(main.WorkingArea.Left + 40, main.WorkingArea.Top + 40, 300, 200) };
+
+            void Pump()
+            {
+                for (var i = 0; i < 5; i++)
+                {
+                    System.Windows.Forms.Application.DoEvents();
+                    System.Threading.Thread.Sleep(20);
+                }
+            }
+
+            WindowEntry Entry(string state, bool visible = true) =>
+                new WindowEntry { Kind = WindowKind.Plugin, Visible = visible, State = state, Normal = there, Actual = visible && state == WindowStateName.Normal ? there : null };
+
+            // Creates a window where the layout wants it, as a restored ASD or Ground window is.
+            void Case(string what, bool show, Action<System.Windows.Forms.Form> act)
+            {
+                using (var form = new System.Windows.Forms.Form { Text = "wm-test scaling", Owner = owner, StartPosition = System.Windows.Forms.FormStartPosition.Manual, ShowInTaskbar = false, Bounds = new System.Drawing.Rectangle(there.Left, there.Top, there.Width, there.Height) })
+                {
+                    if (show) form.Show(); else _ = form.Handle;
+                    Pump();
+                    act(form);
+                    Pump();
+                    PInvoke.User32.GetWindowRect(form.Handle, out var seen);
+                    var drawn = DpiAware(() => { PInvoke.User32.GetWindowRect(form.Handle, out var r); return r; });
+                    var width = drawn.right - drawn.left;
+                    Check(new IntRect(seen.left, seen.top, seen.right, seen.bottom).SameAs(there), $"{what}: is where the layout says");
+                    Check(Math.Abs(width - there.Width * scale) <= 2, $"{what}: drawn {width} pixels wide, should be {there.Width * scale:F0}");
+                }
+            }
+
+            try
+            {
+                owner.Show();
+                Pump();
+                Case("created in place", true, f => Placement.Apply(f, Entry(WindowStateName.Normal), null));
+                Case("hidden, shown later", false, f => { Placement.Apply(f, Entry(WindowStateName.Normal, visible: false), null); f.Show(); });
+                Case("minimised, then restored", true, f => { Placement.Apply(f, Entry(WindowStateName.Minimized), null); Pump(); f.WindowState = System.Windows.Forms.FormWindowState.Normal; });
+                Case("maximised, then restored", true, f => { Placement.Apply(f, Entry(WindowStateName.Maximized), null); Pump(); f.WindowState = System.Windows.Forms.FormWindowState.Normal; });
+                Case("handle recreated", true, f => { f.ShowInTaskbar = true; f.ShowInTaskbar = false; Pump(); Placement.Apply(f, Entry(WindowStateName.Normal), null); });
+            }
+            finally
+            {
+                owner.Dispose();
             }
         }
 

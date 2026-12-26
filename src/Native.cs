@@ -49,6 +49,7 @@ namespace vatSysWindowManager
         private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOZORDER = 0x0004;
         private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_FRAMECHANGED = 0x0020;
         private const uint SWP_NOOWNERZORDER = 0x0200;
         private static readonly IntPtr HWND_TOP = IntPtr.Zero;
 
@@ -92,10 +93,18 @@ namespace vatSysWindowManager
             return result;
         }
 
-        /// <summary>Moves and sizes a window without activating it or changing its place in the z-order.</summary>
+        /// <summary>
+        /// Moves and sizes a window without activating it or changing its place in the z-order.
+        ///
+        /// SWP_FRAMECHANGED is what makes this worth calling even when the window already has the
+        /// rectangle. vatSys is not DPI aware, so Windows stretches each of its windows by the scaling
+        /// of the monitor it is on. A window created directly on a monitor with different scaling from
+        /// its owner's keeps the owner's scaling, while GetWindowRect reports the size that was asked
+        /// for. Setting the same rectangle again is ignored unless the frame is said to have changed.
+        /// </summary>
         internal static bool MoveWindowQuietly(IntPtr hWnd, int x, int y, int width, int height)
         {
-            return SetWindowPos(hWnd, IntPtr.Zero, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            return SetWindowPos(hWnd, IntPtr.Zero, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
         }
 
         /// <summary>Raises a window to the top of its z-order group without activating, moving or sizing it.</summary>

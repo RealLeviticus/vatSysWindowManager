@@ -129,7 +129,8 @@ vatSys installed somewhere else, add `-p:VatSysPath="D:\vatSys"`.
 This builds to a temporary folder and runs the tests. They cover the layout file format, upgrading
 version 1 layouts, storage, and screen geometry, and they load the installed `vatSys.exe` to check
 that every internal member the plugin looks up is present. Add `-Windows` to also open a few small
-windows on the desktop and check they are put back correctly, and
+windows on the desktop and check they are put back correctly (with two monitors at different scaling
+in Windows display settings, it also checks they are drawn at the right size on each), and
 `-Layouts "$env:USERPROFILE\Documents\vatSys Window Manager"` to load your own layouts as a check.
 
 ### Testing a build in a copy of vatSys

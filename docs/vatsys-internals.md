@@ -106,6 +106,15 @@ Closing either kind disposes it and removes it from its list.
 plugin takes its list of windows from the UI thread instead. `BaseForm.OnFormClosing` writes the
 window's placement back to that dictionary.
 
+**Monitor scaling.** vatSys is not DPI aware, so Windows stretches each window by its monitor's
+scaling and reports coordinates to vatSys as if every monitor were at 100%. A window created on, or
+shown again on, a monitor scaled differently from the main one can keep the main monitor's scaling:
+it is drawn too small (or too big) until it is dragged, while `GetWindowRect` reports the size that
+was asked for. Seen with ASD, Ground and strip windows. Setting the same rectangle again does nothing
+unless `SWP_FRAMECHANGED` is passed, so `Placement.Apply` always sets it once more with that flag.
+vatSys has the same fault by itself when a strip window on such a monitor is closed and reopened; the
+plugin only corrects it when a layout is loaded.
+
 **Displays.** A new display sets its zoom to the position's default on its first paint. The
 position menu handlers on `ASDWindow` and `ASMGCSWindow` set the title and the menu ticks as well
 as loading the position. Map menu ticks are only updated by a click or a position change, so the

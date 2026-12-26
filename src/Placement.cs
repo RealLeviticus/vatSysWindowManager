@@ -196,6 +196,13 @@ namespace vatSysWindowManager
                 {
                     PutAt(handle, target, Label(form, entry));
                 }
+                else if (!visible && !Native.IsIconic(handle) && !Native.IsZoomed(handle) && User32.GetWindowRect(handle, out var hidden))
+                {
+                    // Leave it where it is, but have Windows look at the scaling again (see PutAt), so
+                    // it is the right size when it is shown. Minimised and maximised windows need no
+                    // such help: Windows rescales them as they change state.
+                    Native.MoveWindowQuietly(handle, hidden.left, hidden.top, hidden.right - hidden.left, hidden.bottom - hidden.top);
+                }
 
                 if (User32.GetWindowRect(handle, out var after))
                 {
@@ -221,28 +228,28 @@ namespace vatSysWindowManager
         }
 
         /// <summary>
-        /// Moves and sizes a window to <paramref name="rect"/> and checks it got there. Crossing onto a
-        /// monitor with different scaling can change the size on the way, so a second move is made
-        /// from the new monitor when the first does not land.
+        /// Moves and sizes a window to <paramref name="rect"/> and checks it got there.
+        ///
+        /// The first move is made even when the window already reports that rectangle. One created on
+        /// a monitor with different scaling is drawn at the main monitor's scaling until it is moved,
+        /// and nothing vatSys can read shows it (see Native.MoveWindowQuietly). Crossing onto such a
+        /// monitor can also change the size on the way, so a second move is made if the first does
+        /// not land.
         /// </summary>
         private static void PutAt(IntPtr handle, IntRect rect, string label)
         {
             RECT now = default;
             for (var attempt = 0; attempt < 2; attempt++)
             {
+                Native.MoveWindowQuietly(handle, rect.Left, rect.Top, rect.Width, rect.Height);
                 if (User32.GetWindowRect(handle, out now) &&
                     now.left == rect.Left && now.top == rect.Top && now.right == rect.Right && now.bottom == rect.Bottom)
                 {
                     return;
                 }
-                Native.MoveWindowQuietly(handle, rect.Left, rect.Top, rect.Width, rect.Height);
             }
 
-            if (User32.GetWindowRect(handle, out now) &&
-                (now.left != rect.Left || now.top != rect.Top || now.right != rect.Right || now.bottom != rect.Bottom))
-            {
-                Log.Warn($"\"{label}\" asked for {rect} but is at ({now.left},{now.top})-({now.right},{now.bottom})");
-            }
+            Log.Warn($"\"{label}\" asked for {rect} but is at ({now.left},{now.top})-({now.right},{now.bottom})");
         }
 
         private static string Label(Form form, WindowEntry entry)
